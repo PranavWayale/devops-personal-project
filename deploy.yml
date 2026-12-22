@@ -4,22 +4,82 @@
   connection: local
   gather_facts: false
 
+  vars:
+    app_dir: "{{ playbook_dir }}"
+
   tasks:
-    - name: Check whether the application container exists
+    - name: Build the application image
       ansible.builtin.command:
-        cmd: docker container inspect devops-app
-      register: container_check
-      failed_when: false
+        cmd: docker build -q -t devops-app .
+        chdir: "{{ app_dir }}"
+      register: image_build
       changed_when: false
 
-    - name: Start the application container if it does not exist
+    - name: Get the current image ID
+      ansible.builtin.command:
+        cmd: docker image inspect --format {% raw %}'{{.Id}}'{% endraw %} devops-app
+      register: image_id
+      changed_when: false
+
+    - name: Find the existing application container
+      ansible.builtin.command:
+        cmd: docker ps -a --filter name=^/devops-app$ --format {% raw %}'{{.ID}}'{% endraw %}
+      register: container_id
+      changed_when: false
+
+    - name: Inspect the existing application container
+      ansible.builtin.command:
+        argv:
+          - docker
+          - inspect
+          - "{{ container_id.stdout }}"
+      register: container_details
+      changed_when: false
+      when: container_id.stdout | length > 0
+
+    - name: Remove the container if the image has changed
+      ansible.builtin.command:
+        argv:
+          - docker
+          - rm
+          - -f
+          - devops-app
+      when:
+        - container_id.stdout | length > 0
+        - (container_details.stdout | from_json | first).Image != image_id.stdout
+
+    - name: Find the container after checking the image
+      ansible.builtin.command:
+        cmd: docker ps -a --filter name=^/devops-app$ --format {% raw %}'{{.ID}}'{% endraw %}
+      register: current_container
+      changed_when: false
+
+    - name: Create the application container if needed
       ansible.builtin.command:
         cmd: docker run -d --name devops-app -p 8000:8000 devops-app
-      when: container_check.rc != 0
+      when: current_container.stdout | length == 0
 
-    - name: Start the existing container if it is stopped
+    - name: Start the existing container if stopped
       ansible.builtin.command:
         cmd: docker start devops-app
       when:
-        - container_check.rc == 0
-        - not (container_check.stdout | from_json | first).State.Running
+        - current_container.stdout | length > 0
+        - (container_details.stdout | from_json | first).Image == image_id.stdout
+        - not (container_details.stdout | from_json | first).State.Running
+
+    - name: Check that the application responds
+      ansible.builtin.uri:
+        url: http://localhost:8000/
+        return_content: true
+        status_code: 200
+      register: app_response
+      until: app_response.status | default(0) == 200
+      retries: 10
+      delay: 2
+
+    - name: Confirm the updated message is present
+      ansible.builtin.assert:
+        that:
+          - "'Updated application deployed using Ansible and Docker.' in app_response.content"
+        success_msg: "The updated application is running successfully."
+        fail_msg: "The expected updated message was not found."

@@ -8,7 +8,7 @@ class AppHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(
             b"<h1>Hello from my DevOps project!</h1>"
-            b"<p>The application is running successfully.</p>"
+            b"<p>Updated application deployed using Ansible and Docker.</p>"
         )
 
 
