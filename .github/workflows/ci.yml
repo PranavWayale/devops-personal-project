@@ -30,3 +30,9 @@ jobs:
           echo "Application check failed"
           docker logs devops-app
           exit 1
+
+      - name: Install Ansible
+        run: python3 -m pip install --user ansible-core
+
+      - name: Check Ansible playbook syntax
+        run: ansible-playbook -i localhost, deploy.yml --syntax-check
