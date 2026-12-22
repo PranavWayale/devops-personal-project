@@ -1,0 +1,32 @@
+name: Docker application check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download repository code
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t devops-app .
+
+      - name: Start application container
+        run: docker run -d --name devops-app -p 8000:8000 devops-app
+
+      - name: Check application response
+        run: |
+          for attempt in {1..10}; do
+            if curl --fail --silent http://localhost:8000/ | grep -q "Hello from my DevOps project"; then
+              echo "Application check passed"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Application check failed"
+          docker logs devops-app
+          exit 1
